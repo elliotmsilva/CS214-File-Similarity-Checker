@@ -1,0 +1,154 @@
+Elliot Silva
+es1242
+
+/*-----------------------------------------------------------------------------------------------------------------------------------------*/
+
+Design Notes:
+-------------
+
+Data Structures used;
+
+    > A linked list was used to maintain the WFD for any given file
+        > Must free the entire WFD for each file by the end of the program
+    
+    > To maintain a list of all the files being read, a struct FileData is used, which contains the name of a file, 
+    the front to its WFD linked list, and a count of the total words in said file.
+        > Must keep a global variable to keep track of the number of files added into the file list for iterating and indexing *
+            > Update list and totalwc upon insertion
+        > Must free each list elements name (since its allocated) and the list itself at the end of the program
+
+    > To maintain all of the JSD pair results, used a struct JSDResult that contains two file names, their combined word count, and their JSD
+        > Must free the list when done (files are freed separately)
+
+    
+Helper methods;
+
+    > toLowerCase() : converts a string to lowercase and skips over any non-alphanumerics or hyphens. 
+    This function is needed when inserting a word into a files WFD and is done during insertion (which is done during the file reading process)
+
+    > freeWordList() : iterates over a files WFD and frees every word and every word Node
+
+    > printList() : Mainly used for debugging, this method just prints out a files WFD, including the information held in each word node. 
+    It checks that the sum of the frequencies is approximately 1
+
+
+Utility methods;
+
+    > insertWord() : Inserts a word into a files WFD linked list using standard linked list insertion. Before inserting, the given 
+    string read from the file is converted into lowercase using toLowerCase(). 
+        > Increment the totalWords for that file
+        > If using toLowerCase() makes the string empty, the string is skipped
+        > If the word is already in the WFD, increment its count
+        > If there is no WFD yet, make one (front)
+        > If the word comes before the front alphabetically, insert it in the front
+        > Insert the word into the list lexographically increasing using strcmp
+
+    > calculateFreqs() : Traverses through a files WFD and updates its frequency
+        > This is done after all insertions to make sure the frequencies are all written at the same time with the same totalWords
+        > If a file contains no parsed words, this sends a warning to the user (but these files are stilled included in the
+        overall JSD calculations. Any file compared with an empty file should have a JSD of sqrt(0.5) = 0.707107)
+
+    > calculateJSD() : Because the data structure I used to maintain the WFDs is sorted lexographically, 
+    I used the following suggestion instead of computing the KLDs and separately;
+
+        "If you have chosen a WFD structure that allows you to iterate through theword lists in alphabetical order, 
+        it is simple to compute the JSD using simultaneous iteration for both lists. Keep a running total of the KLD for both files. 
+        If you encounter a word appearing in both lists, compute the mean frequency and then add the scaled frequencies to both running totals. 
+        If word appears in one list but not the other, treat its frequency as 0 in the file where it does notappear. Once all words have 
+        been considered, compute the JSD."
+
+        > Gets a reference to the WFDs for both files, and traverses both
+        > If either file runs out of words, or a given word is in one file but not the other, mark the frequency of that word in the file as 0
+        > Else, its the same word and calculate the mean frequency between the files and their respective KLDs
+        > Find the JSD between the two files after accumulating all the KLDs
+        > These results are stored in a JSDResult list
+
+    > compareJSD() : The function needed for qsort, it compares two JSDs in decreasing combined word count order.
+
+
+Posix / Unix Related Methods;
+
+    > readFile() : Reads a file string by string after all files are processed. It tokenizes a line by separating words if they are separated
+    by a space, and adds said word to the files WFD linked list
+        > Cannot assume a maximum word size, so the word string is dynamically allocated with a starting size of 128. 
+        The size is doubled whenever necessary
+        > Skips over non-alphanumerics and non-hyphen characters. This is a redundant call because of toLowerCase(), 
+        but I did it to be super safe in case there are issues during insertion
+
+    > processFile() : "Processes" a file and adds it to the fileList
+        > *Skip all checks about starting with '.' or ".txt" if the file is explicitly given
+        > If the name is a path name and not just a file, skip ahead to the file name by cutting the string off after the last '\'
+        > If the file starts with '.' or does not end with ".txt" (which means the name must be at minimum 4 characters), 
+        do not add the file into the file list to be read
+        > Uses strdup to duplicate the fileName read as the FileDatas pathname for consistency and less malloc calls
+        > The files total word count will be updated during readFile as each word is inserted
+
+    > processDir() : Recursively searches through directories for files and more subdirectories. Files are processed with 
+    processFile() when encountered.
+        > Since these calls are not explicit, all calls to processFile() must have the explicit flag off
+        > Skips over any directories beginning with '.' or ".."
+        > Need to free the entryPath name for each entry discovered in the directory
+        > Recurses over any subdirectories found in the same manner
+        > References the in class code for traversing through all directories and subdirectories, just using sprintf instead of memcpy
+
+/*-----------------------------------------------------------------------------------------------------------------------------------------*/
+
+Testing Plan:
+-------------
+
+Test Files;
+
+    > foo : Explicitly given file, can be called from arg line without needing the suffix .txt
+    > foo.txt : Testing that the lowercase parsing works correctly, shares words like "hello" and "hi" with bar.txt and bar2.txt
+    
+    > .hidden.txt : Should not be read if the entire P2 is being traversed for text files, but can be if given explicitly as an argument
+    > nothidden.txt : Shares text with .hidden.txt, checks that comparisons between .hidden.txt are similar JSD-wise if its given as an argument
+    
+    > bar.txt : An example showed in class had "hello hi" compared with "hello hi hi" (spam.txt), which I used to ensure my JSD numbers 
+    were accurate 
+    > bar2.txt : Testing same file content JSD, which should have a JSD comparison of 0.000000
+    > spam.txt : Checked against bar.txt to make sure the in-class example yielded the expected results (0.143947)
+            > Testing multiple subdirectory access with /baz/quux/
+
+    > fake.c : There just to make sure the directory recurse and process file doesn't pick up any random files
+    
+    > claus.txt : Random example with a small amount of shared words with santa.txt
+    > santa.txt : Random example with a small amount of shared words with claus.txt with symbols that need to be removed
+        > Ensures multiple directories can be provided as arguments 
+
+    > empty.txt : Text file with nothing in it, should still be read and processed like any other file without
+    any errors
+    > punct.txt : Text file with only symbols not allowed, should still be read and processed and end up with
+    an empty WFD, like empty.txt. Their JSD should be 0.0
+    > hyphen.txt : Text file with only hyphens, just checking that the WFD properly handles reading hyphens when parsing
+        > *Check this one during compare using -DDEBUG=1 to make sure the WFD printed properly or ./wfd edges/hyphen.txt
+    > long.txt : Text file with a really long string of ~6000 characters, ensures that the buffer can grow properly
+
+    > *Some text files have 0 words in common, which should result in a 1.00000 JSD
+    > To compare every file in P2 together, (including this readme), call "./compare [anything] ../"
+        > Testing the readme also makes sure numbers are read accurately!
+
+
+Programs;
+
+    > compare.c : Gameplan based off writeup:
+        > 1. Init the a file list to maintain all the files (in a struct)
+        > 2. Read all the arguments (If a file is given explicitly, call processFile() with explicit=1)
+        > 3. If less than two files, cannot compute JSD, quit
+            > *Must make sure it handles a 0 argument case
+        > 4. Read every file and calculate its word frequencies
+        > 5. Compute the JSD over every n*(n-1)/2 pair using the method described above
+        > 6. Sort the result list using qsort in decreasing order
+        > 7. Print results with 6 decimal places
+        > 8. Free the word list of every file, the file name itself, the list maintaining all the files, and the jsd result list
+
+        > As an accuracy test, I computed the JSD for test.txt and test2.txt by hand, just to ensure that the
+        rounding in the program was close enough to my result (which was also rounded).
+
+    > lowercase.c : Ensures the toLowerCase function is working for a given string
+        > ** Results depend on what string is typed because of the shell, doing !! will mess up the results but otherwise the 
+        function works as expected for a given input
+
+    > wfd.c : Ensures a file is parsed propery and its WFD is in lexographic order when printed.
+        > This only takes "test.txt" and makes sure its in the proper order when read, which is 
+        "a am brown dog fox i jumps lazy over quick the"
